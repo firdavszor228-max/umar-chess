@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Шахматы • Умар Роблоксер</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-tap-highlight-color:transparent}
+body{font-family:sans-serif;background:#12141a;color:#f3f4f6;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:15px}
+h1{font-size:1.4rem;margin-bottom:8px;color:#38bdf8}
+.status{background:#1e222d;border:1px solid #2e3446;padding:8px 16px;border-radius:20px;font-size:.95rem;margin-bottom:14px;font-weight:700;min-width:230px;text-align:center}
+.board{display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);width:min(92vw,400px);height:min(92vw,400px);border:4px solid #2e3446;border-radius:8px;overflow:hidden;position:relative}
+.shake{animation:shake .25s ease-in-out}
+@keyframes shake{0%,100%{transform:translate(0,0)}25%{transform:translate(-4px,3px)}50%{transform:translate(4px,-3px)}75%{transform:translate(-3px,-2px)}}
+.sq{width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:min(8.5vw,38px);line-height:1;cursor:pointer;position:relative;overflow:visible}
+.l{background:#ebecd0}.d{background:#779556}.sel{background:#f6f669!important}.lm{background:rgba(246,246,105,.55)!important}
+.hint::after{content:'';width:28%;height:28%;background:rgba(0,0,0,.25);border-radius:50%;position:absolute}
+.cap::after{content:'';width:82%;height:82%;border:4px solid rgba(220,38,38,.6);border-radius:50%;position:absolute}
+.piece{display:inline-block;transition:transform .24s cubic-bezier(.2,.8,.2,1);will-change:transform;z-index:2;pointer-events:none}
+.wp{color:#fff;text-shadow:0 1px 3px #000}.bp{color:#18181b}
+.boom{position:absolute;width:130%;height:130%;border-radius:50%;background:radial-gradient(circle,#fff 0%,#fde047 30%,#f97316 65%,rgba(220,38,38,0) 75%);pointer-events:none;z-index:10;animation:boomAnim .42s ease-out forwards}
+.boom-ring{position:absolute;width:100%;height:100%;border:4px solid #fb923c;border-radius:50%;pointer-events:none;z-index:9;animation:ringAnim .45s ease-out forwards}
+@keyframes boomAnim{0%{transform:scale(.2);opacity:1}50%{transform:scale(1.25);opacity:.95}100%{transform:scale(1.65);opacity:0}}
+@keyframes ringAnim{0%{transform:scale(.4);opacity:1}100%{transform:scale(1.9);opacity:0}}
+button{margin-top:16px;background:#38bdf8;color:#0f172a;border:none;padding:10px 22px;border-radius:8px;font-size:.95rem;font-weight:700;cursor:pointer}
+</style>
+</head>
+<body>
+<h1>Шахматы • Умар крутой</h1>
+<div class="status" id="st">Твой ход (Белые)</div>
+<div class="board" id="bd"></div>
+<button onclick="reset()">Новая игра</button>
+<script>
+const P={K:'♔',Q:'♕',R:'♖',B:'♗',N:'♘',P:'♙',k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'},V={p:1,n:3,b:3,r:5,q:9,k:99};
+let b=[],turn='w',sel=null,vm=[],lm=null,over=false,actx=null,boomSq=null;
+const isW=p=>p&&p===p.toUpperCase(),col=p=>!p?null:(isW(p)?'w':'b'),inB=(r,c)=>r>=0&&r<8&&c>=0&&c<8;
+
+function playSound(isCap){
+try{
+if(!actx)actx=new(window.AudioContext||window.webkitAudioContext)();
+if(actx.state==='suspended')actx.resume();
+const t=actx.currentTime;
+if(!isCap){
+const o=actx.createOscillator(),g=actx.createGain();
+o.type='triangle';
+o.frequency.setValueAtTime(260,t);
+o.frequency.exponentialRampToValueAtTime(85,t+0.075);
+g.gain.setValueAtTime(0.35,t);
+g.gain.exponentialRampToValueAtTime(0.001,t+0.085);
+o.connect(g);g.connect(actx.destination);
+o.start(t);o.stop(t+0.09);
+}else{
+const o=actx.createOscillator(),lfo=actx.createOscillator(),lfoGain=actx.createGain(),g=actx.createGain();
+o.type='sawtooth';
+o.frequency.setValueAtTime(115,t);
+o.frequency.exponentialRampToValueAtTime(42,t+0.42);
+lfo.type='sine';
+lfo.frequency.setValueAtTime(28,t);
+lfoGain.gain.setValueAtTime(22,t);
+lfo.connect(lfoGain);
+lfoGain.connect(o.frequency);
+const f=actx.createBiquadFilter();
+f.type='lowpass';
+f.frequency.setValueAtTime(360,t);
+g.gain.setValueAtTime(0.01,t);
+g.gain.linearRampToValueAtTime(0.65,t+0.04);
+g.gain.exponentialRampToValueAtTime(0.001,t+0.45);
+o.connect(f);f.connect(g);g.connect(actx.destination);
+o.start(t);lfo.start(t);
+o.stop(t+0.46);lfo.stop(t+0.46);
+}
+}catch(e){}
+}
+
+function reset(){
+b=[['r','n','b','q','k','b','n','r'],['p','p','p','p','p','p','p','p'],['','','','','','','',''],['','','','','','','',''],['','','','','','','',''],['','','','','','','',''],['P','P','P','P','P','P','P','P'],['R','N','B','Q','K','B','N','R']];
+turn='w';sel=null;vm=[];lm=null;over=false;boomSq=null;st('Твой ход (Белые)');draw(false);
+}
+function st(t){document.getElementById('st').innerText=t}
+
+function pseudo(bd,r,c){
+const p=bd[r][c];if(!p)return[];const cl=col(p),tp=p.toLowerCase(),m=[];
+const add=(nr,nc)=>{if(!inB(nr,nc))return false;const t=bd[nr][nc];if(!t){m.push({r:nr,c:nc});return true}if(col(t)!==cl)m.push({r:nr,c:nc});return false};
+if(tp==='p'){
+const d=cl==='w'?-1:1,sr=cl==='w'?6:1;
+if(inB(r+d,c)&&!bd[r+d][c]){m.push({r:r+d,c});if(r===sr&&!bd[r+2*d][c])m.push({r:r+2*d,c})}
+[-1,1].forEach(dc=>{if(inB(r+d,c+dc)&&bd[r+d][c+dc]&&col(bd[r+d][c+dc])!==cl)m.push({r:r+d,c:c+dc})});
+}else if(tp==='n')[[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]].forEach(([dr,dc])=>add(r+dr,c+dc));
+else if(tp==='k'){for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++)if(dr||dc)add(r+dr,c+dc)}
+else{
+const dirs=[];if(tp==='r'||tp==='q')dirs.push([-1,0],[1,0],[0,-1],[0,1]);if(tp==='b'||tp==='q')dirs.push([-1,-1],[-1,1],[1,-1],[1,1]);
+dirs.forEach(([dr,dc])=>{let nr=r+dr,nc=c+dc;while(add(nr,nc)){nr+=dr;nc+=dc}});
+}
+return m;
+}
+
+function check(bd,cl){
+let kp=null,k=cl==='w'?'K':'k';
+for(let r=0;r<8;r++)for(let c=0;c<8;c++)if(bd[r][c]===k)kp={r,c};
+if(!kp)return true;
+const op=cl==='w'?'b':'w';
+for(let r=0;r<8;r++)for(let c=0;c<8;c++)if(col(bd[r][c])===op&&pseudo(bd,r,c).some(m=>m.r===kp.r&&m.c===kp.c))return true;
+return false;
+}
+
+function moveBoard(bd,f,t){
+const nb=bd.map(r=>[...r]);let p=nb[f.r][f.c];
+if(p==='P'&&t.r===0)p='Q';if(p==='p'&&t.r===7)p='q';
+nb[t.r][t.c]=p;nb[f.r][f.c]='';return nb;
+}
+
+function legal(bd,r,c){return pseudo(bd,r,c).filter(t=>!check(moveBoard(bd,{r,c},t),col(bd[r][c])))}
+
+function allLegal(bd,cl){
+const a=[];for(let r=0;r<8;r++)for(let c=0;c<8;c++)if(col(bd[r][c])===cl)legal(bd,r,c).forEach(t=>a.push({f:{r,c},t}));return a;
+}
+
+function clickSq(r,c){
+if(over||turn!=='w')return;
+const mv=vm.find(m=>m.r===r&&m.c===c);
+if(sel&&mv){doMove(sel,mv);return}
+if(isW(b[r][c])){sel={r,c};vm=legal(b,r,c)}else{sel=null;vm=[]}
+draw(false);
+}
+
+function doMove(f,t){
+const isCap=b[t.r][t.c]!=='';
+b=moveBoard(b,f,t);lm={f,t};sel=null;vm=[];turn=turn==='w'?'b':'w';
+boomSq=isCap?{r:t.r,c:t.c}:null;
+playSound(isCap);
+const bdEl=document.getElementById('bd');
+if(isCap){bdEl.classList.remove('shake');void bdEl.offsetWidth;bdEl.classList.add('shake')}
+draw(true);
+const nx=allLegal(b,turn);
+if(!nx.length){over=true;st(check(b,turn)?(turn==='b'?'Мат! Ты победил!':'Мат! Победил Умар Роблоксер'):'Ничья (Пат)');return}
+if(turn==='b'){st('Умар Роблоксер думает...');setTimeout(bot,480)}else st(check(b,'w')?'Шах! Твой ход':'Твой ход (Белые)');
+}
+
+function bot(){
+if(over)return;const m=allLegal(b,'b');if(!m.length)return;
+const caps=m.filter(x=>b[x.t.r][x.t.c]!=='');
+let ch=null;
+if(caps.length&&Math.random()<0.65){caps.sort((x,y)=>(V[b[y.t.r][y.t.c].toLowerCase()]||0)-(V[b[x.t.r][x.t.c].toLowerCase()]||0));ch=caps[0]}
+else ch=m[Math.floor(Math.random()*m.length)];
+doMove(ch.f,ch.t);
+}
+
+function draw(anim){
+const el=document.getElementById('bd');el.innerHTML='';
+for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+const d=document.createElement('div');d.className='sq '+((r+c)%2===0?'l':'d');
+if(sel&&sel.r===r&&sel.c===c)d.classList.add('sel');
+if(lm&&((lm.f.r===r&&lm.f.c===c)||(lm.t.r===r&&lm.t.c===c)))d.classList.add('lm');
+if(vm.find(m=>m.r===r&&m.c===c))d.classList.add(b[r][c]?'cap':'hint');
+if(boomSq&&boomSq.r===r&&boomSq.c===c){
+const bm=document.createElement('div');bm.className='boom';
+const rg=document.createElement('div');rg.className='boom-ring';
+d.appendChild(rg);d.appendChild(bm);
+}
+const p=b[r][c];
+if(p){
+const s=document.createElement('span');s.innerText=P[p];
+s.className='piece '+(isW(p)?'wp':'bp');
+if(anim&&lm&&lm.t.r===r&&lm.t.c===c){
+const dx=(lm.f.c-lm.t.c)*100,dy=(lm.f.r-lm.t.r)*100;
+s.style.transition='none';
+s.style.transform=`translate(${dx}%,${dy}%)`;
+requestAnimationFrame(()=>requestAnimationFrame(()=>{s.style.transition='';s.style.transform='translate(0,0)'}));
+}
+d.appendChild(s);
+}
+d.onclick=()=>clickSq(r,c);el.appendChild(d);
+}
+boomSq=null;
+}
+reset();
+</script>
+</body>
+</html>
